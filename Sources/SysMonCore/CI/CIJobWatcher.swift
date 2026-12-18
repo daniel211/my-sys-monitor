@@ -1,0 +1,187 @@
+import Foundation
+
+/// Theo dõi job CI: GitHub Actions đọc _diag/Runner_*.log để biết tên job + kết quả;
+/// runner khác thì dựa vào việc có / không có tiến trình con (không biết kết quả).
+public final class CIJobWatcher {
+    public static let offlineGrace: TimeInterval = 60    // mất kết nối ngắn hơn 60s thì bỏ qua
+    static let initialTailBytes: UInt64 = 512_000        // lần đầu: đọc đoạn cuối log để biết trạng thái kết nối
+    static let maxChunkBytes: UInt64 = 4_000_000         // mỗi lần poll đọc tối đa từng này
+
+    private struct LogState {
+        var file: String
+        var offset: UInt64
+        var partial = Data()
+        var jobStart: [String: Date] = [:]
+    }
+
+    /// Trạng thái kết nối tới GitHub, suy ra từ log của runner.
+    private struct ConnState {
+        var offlineSince: Date?
+        var reason = ""
+        var alerted = false
+    }
+
+    private let notifier: NotificationSending
+    private let enabled: () -> Bool
+    private var logs: [String: LogState] = [:]          // key: runner root
+    private var conn: [String: ConnState] = [:]          // key: runner root
+    private var busyPrev: [Int32: Bool] = [:]
+    private var genericStart: [Int32: Date] = [:]
+
+    public init(notifier: NotificationSending, enabled: @escaping () -> Bool = { Prefs.notifyCI }) {
+        self.notifier = notifier
+        self.enabled = enabled
+    }
+
+    /// Runner đang mất kết nối GitHub quá thời gian chờ: root -> lý do.
+    public func offlineRunners() -> [String: String] {
+        conn.compactMapValues { $0.alerted ? $0.reason : nil }
+    }
+
+    public func poll(_ runners: [RunnerInfo], now: Date = Date()) {
+        for r in runners {
+            if r.kind == .githubActions { pollGitHub(r, now: now) } else { pollGeneric(r, now: now) }
+        }
+        let present = Set(runners.map(\.root))
+        conn = conn.filter { present.contains($0.key) }  // runner đã dừng: để cảnh báo "đã dừng" lo
+        for r in runners where r.kind == .githubActions { checkOffline(r, now: now) }
+    }
+
+    // MARK: Kết nối GitHub
+
+    private func checkOffline(_ r: RunnerInfo, now: Date) {
+        guard var c = conn[r.root], let since = c.offlineSince, !c.alerted,
+              now.timeIntervalSince(since) >= Self.offlineGrace else { return }
+        c.alerted = true
+        conn[r.root] = c
+        let reason = c.reason.count > 140 ? String(c.reason.prefix(140)) + "…" : c.reason
+        notify("📡 Runner mất kết nối GitHub: \(r.label)",
+               "Offline từ \(since.formatted(date: .omitted, time: .shortened)) — sẽ không nhận job. \(reason)")
+    }
+
+    private func setOnline(_ r: RunnerInfo, at time: Date, silent: Bool) {
+        guard let c = conn[r.root] else { return }
+        if c.alerted && !silent {
+            let d = c.offlineSince.map { " sau " + Fmt.duration(time.timeIntervalSince($0)) } ?? ""
+            notify("✅ Runner kết nối lại GitHub: \(r.label)", "Đã nhận job trở lại\(d)")
+        }
+        conn[r.root] = nil
+    }
+
+    private func setOffline(_ r: RunnerInfo, at time: Date, reason: String) {
+        var c = conn[r.root] ?? ConnState()
+        if c.offlineSince == nil { c.offlineSince = time }
+        c.reason = reason
+        conn[r.root] = c
+    }
+
+    private func notify(_ title: String, _ body: String, ciJob: CIJobContext? = nil) {
+        guard enabled() else { return }
+        notifier.send(title, body, ciJob: ciJob)
+    }
+
+    // MARK: Runner không đọc được log
+
+    private func pollGeneric(_ r: RunnerInfo, now: Date) {
+        defer { busyPrev[r.id] = r.busy }
+        guard let prev = busyPrev[r.id], prev != r.busy else { return }
+        if r.busy {
+            genericStart[r.id] = now
+            notify("▶️ CI bắt đầu", "\(r.kind) • \(r.label)")
+        } else {
+            let d = genericStart.removeValue(forKey: r.id).map { " • " + Fmt.duration(now.timeIntervalSince($0)) } ?? ""
+            let why = r.kind == .githubActions ? "không đọc được log runner nên không biết kết quả"
+                                               : "runner này không cho biết kết quả"
+            notify("⏹ CI kết thúc", "\(r.kind) • \(r.label)\(d) (\(why))")
+        }
+    }
+
+    // MARK: GitHub Actions (đọc log)
+
+    private func pollGitHub(_ r: RunnerInfo, now: Date) {
+        guard let file = RunnerLogFiles.readableLog(root: r.root) else {
+            // Không đọc được log (runner chạy dưới user khác, log bị khoá quyền...):
+            // chuyển sang dò theo tiến trình Runner.Worker để vẫn báo bắt đầu / kết thúc.
+            logs[r.root] = nil
+            pollGeneric(r, now: now)
+            return
+        }
+        busyPrev[r.id] = r.busy   // giữ đồng bộ để lỡ chuyển sang dự phòng không báo nhầm
+        genericStart[r.id] = nil
+        let size = ((try? FileManager.default.attributesOfItem(atPath: file)[.size]) as? NSNumber)?.uint64Value ?? 0
+
+        guard var st = logs[r.root] else {
+            // Lần đầu thấy runner: không báo lại job cũ, nhưng đọc đoạn cuối log
+            // (im lặng) để biết hiện runner có đang mất kết nối GitHub không.
+            var st = LogState(file: file, offset: size)
+            if let h = FileHandle(forReadingAtPath: file) {
+                let from = size > Self.initialTailBytes ? size - Self.initialTailBytes : 0
+                try? h.seek(toOffset: from)
+                let tail = h.readData(ofLength: Int(size - from))
+                try? h.close()
+                for line in String(decoding: tail, as: UTF8.self).split(separator: "\n") {
+                    handle(String(line), runner: r, state: &st, now: now, silent: true)
+                }
+            }
+            st.jobStart = [:]
+            logs[r.root] = st
+            return
+        }
+        if st.file != file {                         // runner restart -> file log mới
+            st = LogState(file: file, offset: 0, jobStart: st.jobStart)
+            if var c = conn[r.root] { c.offlineSince = nil; conn[r.root] = c.alerted ? c : nil }
+        } else if size < st.offset {                 // file bị cắt
+            st.offset = 0; st.partial = Data()
+        }
+        guard size > st.offset, let h = FileHandle(forReadingAtPath: file) else { logs[r.root] = st; return }
+        defer { try? h.close() }
+        try? h.seek(toOffset: st.offset)
+        let chunk = h.readData(ofLength: Int(min(size - st.offset, Self.maxChunkBytes)))
+        st.offset += UInt64(chunk.count)
+
+        var data = st.partial + chunk
+        if let lastNL = data.lastIndex(of: 0x0A) {
+            st.partial = Data(data[data.index(after: lastNL)...])
+            data = Data(data[...lastNL])
+        } else {
+            st.partial = data
+            logs[r.root] = st
+            return
+        }
+        for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
+            handle(String(line), runner: r, state: &st, now: now)
+        }
+        logs[r.root] = st
+    }
+
+    private func handle(_ line: String, runner r: RunnerInfo, state st: inout LogState,
+                        now: Date, silent: Bool = false) {
+        guard let entry = RunnerLogParser.parse(line, now: now) else { return }
+        let time = entry.time
+        for event in entry.events {
+            switch event {
+            case .offline(let reason):
+                setOffline(r, at: time, reason: reason)
+            case .online:
+                setOnline(r, at: time, silent: silent)
+            case .jobStarted(let job):
+                guard !silent else { continue }
+                st.jobStart[job] = time
+                notify("▶️ CI bắt đầu: \(job)", "\(r.label)", ciJob: CIJobContext(root: r.root, start: time))
+            case .jobCompleted(let job, let result):
+                guard !silent else { continue }
+                let started = st.jobStart.removeValue(forKey: job)
+                let d = started.map { " • " + Fmt.duration(time.timeIntervalSince($0)) } ?? ""
+                let ctx = CIJobContext(root: r.root, start: started ?? time)
+                switch result {
+                case "Succeeded":
+                    notify("✅ CI thành công: \(job)", "\(r.label)\(d)", ciJob: ctx)
+                case "Canceled", "Cancelled":
+                    notify("⏹ CI bị huỷ: \(job)", "\(r.label)\(d)", ciJob: ctx)
+                default:
+                    notify("❌ CI lỗi: \(job)", "\(r.label)\(d) • result: \(result)", ciJob: ctx)
+                }
+            }
+        }
+    }
+}

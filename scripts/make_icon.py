@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Vẽ icon của SysMon và xuất AppIcon.icns (cần Pillow + iconutil của macOS).
 
-Chỉ cần chạy khi muốn đổi icon:  python3 make_icon.py
-AppIcon.icns đã tạo sẵn nằm cạnh file này; build.sh chỉ việc chép vào app.
+Chỉ cần chạy khi muốn đổi icon:  python3 scripts/make_icon.py
+Kết quả ghi vào Resources/AppIcon.icns; build.sh chỉ việc chép vào app.
 Đặt biến ICON_PREVIEW=đường/dẫn.png để lưu thêm ảnh xem trước 1024px.
 """
 import os
@@ -13,6 +13,7 @@ import tempfile
 from PIL import Image, ImageDraw, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, os.pardir, "Resources", "AppIcon.icns")
 S = 2048            # vẽ ở 2x rồi thu nhỏ để mượt cạnh
 K = S / 1024        # mọi toạ độ bên dưới tính theo khung 1024
 
@@ -88,11 +89,11 @@ def main():
             icon.resize((size * 2, size * 2), Image.LANCZOS).save(os.path.join(iconset, f"icon_{size}x{size}@2x.png"))
         out = os.path.join(tmp, "AppIcon.icns")
         subprocess.run(["/usr/bin/iconutil", "-c", "icns", iconset, "-o", out], check=True)
-        shutil.copyfile(out, os.path.join(HERE, "AppIcon.icns"))
+        shutil.copyfile(out, OUT)
     preview = os.environ.get("ICON_PREVIEW")
     if preview:
         icon.save(preview)
-    print("Đã tạo", os.path.join(HERE, "AppIcon.icns"))
+    print("Đã tạo", os.path.normpath(OUT))
 
 
 if __name__ == "__main__":

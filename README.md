@@ -2,7 +2,7 @@
 
 # SysMon — menu bar monitor cho macOS
 
-App menu bar nhỏ theo dõi máy Mac đang chạy CI runner: CPU, RAM, ổ đĩa, mạng, nhiệt độ và trạng thái các runner CI. Chỉ gồm một file Swift, build bằng `swiftc`, không cần Xcode project.
+App menu bar nhỏ theo dõi máy Mac đang chạy CI runner: CPU, RAM, ổ đĩa, mạng, nhiệt độ và trạng thái các runner CI. Là một Swift Package nhỏ, build bằng `swift build`, không cần Xcode project.
 
 Ví dụ trên menu bar: `▶CI1 C23% M71% D120G ↓1.2M ↑30K`
 
@@ -28,7 +28,7 @@ Với GitHub Actions, tên job, kết quả và trạng thái kết nối đư�
 ## Build và cài
 
 ```bash
-./build.sh
+./build.sh            # hoặc ./build.sh --test để chạy test trước
 cp -R build/SysMon.app /Applications/
 open /Applications/SysMon.app
 ```
@@ -59,7 +59,16 @@ sudo chmod -R o+rX /Users/<user-runner>/actions-runner/_diag
 
 ## Icon
 
-`make_icon.py` vẽ lại `AppIcon.icns` (cần Pillow): `python3 make_icon.py`, rồi build lại app.
+`scripts/make_icon.py` vẽ lại `Resources/AppIcon.icns` (cần Pillow): `python3 scripts/make_icon.py`, rồi build lại app.
+
+## Phát triển
+
+```bash
+swift test       # chạy test
+open Package.swift   # mở bằng Xcode
+```
+
+Cấu trúc code và quy ước: xem [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Giới hạn
 

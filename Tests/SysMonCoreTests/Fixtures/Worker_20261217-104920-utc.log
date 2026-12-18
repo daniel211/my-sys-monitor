@@ -1,0 +1,27 @@
+[2026-12-17 10:49:20Z INFO Worker] Job message:
+ {
+  "variables": {},
+  "contextData": {
+    "github": {
+      "t": 2,
+      "d": [
+        {
+          "k": "server_url",
+          "v": "https://github.com"
+        },
+        {
+          "k": "repository",
+          "v": "acme/widgets"
+        },
+        {
+          "k": "run_id",
+          "v": "50202556418"
+        },
+        {
+          "k": "check_run_id",
+          "v": 154827183514.0
+        }
+      ]
+    }
+  }
+}

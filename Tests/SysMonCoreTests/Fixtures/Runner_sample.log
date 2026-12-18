@@ -1,0 +1,8 @@
+[2026-12-17 10:40:00Z INFO HostContext] Well known directory 'Bin': '/Users/ci/actions-runner/bin'
+[2026-12-17 10:40:05Z INFO Terminal] WRITE LINE: 2026-12-17 10:40:05Z: Listening for Jobs
+[2026-12-17 10:49:20Z INFO Terminal] WRITE LINE: 2026-12-17 10:49:20Z: Running job: guard
+[2026-12-17 10:49:35Z INFO Terminal] WRITE LINE: 2026-12-17 10:49:35Z: Job guard completed with result: Failed
+[2026-12-17 10:50:00Z INFO Terminal] WRITE LINE: 2026-12-17 10:50:00Z: Running job: build (macos)
+[2026-12-17 10:54:05Z INFO Terminal] WRITE LINE: 2026-12-17 10:54:05Z: Job build (macos) completed with result: Succeeded
+[2026-12-17 11:00:00Z ERR  Terminal] WRITE ERROR: 2026-12-17 11:00:00Z: Runner connect error: The HTTP request timed out. Retrying until reconnected.
+[2026-12-17 11:03:00Z INFO Terminal] WRITE LINE: 2026-12-17 11:03:00Z: Runner reconnected.
