@@ -74,4 +74,4 @@ Cấu trúc code và quy ước: xem [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - Không hiển thị nhiệt độ °C: macOS không có API công khai, SysMon dùng trạng thái nhiệt của hệ thống.
 - Runner chạy trong Docker/VM: chỉ thấy runner đang chạy, không thấy job.
-- Mất kết nối GitHub chỉ phát hiện được khi runner ghi lỗi vào log.
+- Mất kết nối GitHub chỉ phát hiện được khi runner ghi lỗi vào log. Runner có thể tự kết nối lại mà không ghi gì, nên SysMon coi là đã kết nối lại sau 5 phút không có lỗi mới.

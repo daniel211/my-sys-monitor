@@ -30,6 +30,34 @@ struct RunnerLogParserTests {
         #expect(e?.events == [.online])
     }
 
+    @Test(arguments: ["BrokerMessageListener", "MessageListener"])
+    func exhaustedRetryCycleIsPollFailed(component: String) {
+        let e = RunnerLogParser.parse("[2026-12-23 05:18:48Z ERR  \(component)] Catch exception during get next message.")
+        #expect(e == RunnerLogEntry(time: utc("2026-12-23 05:18:48Z"), events: [.pollFailed]))
+    }
+
+    @Test(arguments: ["BrokerServer", "RunnerServer", "BrokerMessageListener", "MessageListener"])
+    func otherConnectionErrors(component: String) {
+        let e = RunnerLogParser.parse("[2026-12-23 05:18:09Z ERR  \(component)] Catch exception during request")
+        #expect(e == RunnerLogEntry(time: utc("2026-12-23 05:18:09Z"), events: [.connectionError]))
+    }
+
+    @Test func sessionCreatedIsOnline() {
+        let e = RunnerLogParser.parse("[2026-12-18 11:25:22Z INFO BrokerMessageListener] Session created.")
+        #expect(e == RunnerLogEntry(time: utc("2026-12-18 11:25:22Z"), events: [.online]))
+    }
+
+    @Test(arguments: [
+        "[2026-12-23 05:18:09Z WARN BrokerServer] Back off 12,146 seconds before next retry. 4 attempt left.",
+        "[2026-12-23 05:18:48Z INFO BrokerMessageListener] Sleeping for 25.893 seconds before retrying.",
+        "[2026-12-23 05:18:09Z ERR  JobDispatcher] Catch exception during request",
+        "   at GitHub.Runner.Common.RunnerService.RetryRequest[T](Func`1 func)",
+        "[", "",
+    ])
+    func otherInternalLinesAreIgnored(line: String) {
+        #expect(RunnerLogParser.parse(line) == nil)
+    }
+
     @Test func nonTerminalLineIsIgnored() {
         #expect(RunnerLogParser.parse("[2026-12-17 10:40:00Z INFO HostContext] Well known directory 'Bin'") == nil)
     }

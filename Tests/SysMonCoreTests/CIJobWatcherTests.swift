@@ -94,6 +94,195 @@ struct CIJobWatcherTests {
         #expect(n.titles == ["📡 Runner mất kết nối GitHub: actions-runner"])
     }
 
+    // MARK: Kết nối lại mà runner không ghi dòng nào
+
+    private let lost = "📡 Runner mất kết nối GitHub: actions-runner"
+    private let back = "✅ Runner kết nối lại GitHub: actions-runner"
+
+    private func err(_ time: String, _ component: String, _ text: String = "Catch exception during request") -> String {
+        "[\(time) ERR  \(component)] \(text)\n"
+    }
+
+    private func terminalError(_ time: String, _ body: String) -> String {
+        "[\(time) ERR  Terminal] WRITE ERROR: \(time): \(body)\n"
+    }
+
+    private func pollFailed(_ time: String) -> String {
+        err(time, "BrokerMessageListener", "Catch exception during get next message.")
+    }
+
+    /// Chuỗi log thật ngày 2026-12-23 (đã lược bỏ session ID): broker trả HTTP 500 năm lần,
+    /// runner tự hồi phục nhưng không ghi "Runner reconnected".
+    private var brokerHTTP500: String {
+        let http500 = "Failed to get job message. Request to https://broker.actions.githubusercontent.com/message failed with status: InternalServerError."
+        let retries = ["05:18:09Z", "05:18:22Z", "05:18:35Z", "05:18:41Z"].map { t in
+            err("2026-12-23 \(t)", "BrokerServer")
+                + err("2026-12-23 \(t)", "BrokerServer", "System.Exception: \(http500)")
+                + "   at GitHub.Runner.Common.RunnerService.RetryRequest[T](Func`1 func)\n"
+                + "[2026-12-23 \(t) WARN BrokerServer] Back off 12,146 seconds before next retry.\n"
+        }.joined()
+        return retries
+            + pollFailed("2026-12-23 05:18:48Z")
+            + err("2026-12-23 05:18:48Z", "BrokerMessageListener", "System.Exception: \(http500)")
+            + "[2026-12-23 05:18:48Z INFO BrokerMessageListener] Retriable exception: \(http500)\n"
+            + terminalError("2026-12-23 05:18:48Z", "Runner connect error: \(http500)")
+            + "[2026-12-23 05:18:48Z INFO BrokerMessageListener] Sleeping for 25.893 seconds before retrying.\n"
+            + "[2026-12-23 05:19:14Z INFO BrokerMessageListener] No message retrieved within last 30 minutes.\n"
+            + "[2026-12-23 05:19:16Z INFO GitHubActionsService] AAD Correlation ID for this token request: Unknown\n"
+    }
+
+    @Test func silentRecoveryAfterBrokerErrorsClearsOffline() throws {
+        let (root, log) = try setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let n = RecordingNotifier()
+        let w = CIJobWatcher(notifier: n, enabled: { true })
+        let r = runner(root: root.path)
+        w.poll([r], now: utc("2026-12-23 05:18:00Z"))
+
+        try append(brokerHTTP500, to: log)
+        w.poll([r], now: utc("2026-12-23 05:19:50Z"))
+        #expect(n.titles == [lost])
+        #expect(w.offlineRunners()[root.path]?.hasPrefix("Runner connect error: ") == true)
+
+        w.poll([r], now: utc("2026-12-23 05:23:47Z"))
+        #expect(n.titles == [lost])                 // chưa đủ 5 phút yên lặng
+
+        w.poll([r], now: utc("2026-12-23 05:23:48Z"))   // file log không dài thêm
+        #expect(n.titles == [lost, back])
+        #expect(n.sent.last?.body == "Đã nhận job trở lại")   // chỉ có một mốc lỗi: không ghi "sau 0s"
+        #expect(w.offlineRunners().isEmpty)
+    }
+
+    @Test func recoveryBeforeAlertIsSilent() throws {
+        let (root, log) = try setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let n = RecordingNotifier()
+        let w = CIJobWatcher(notifier: n, enabled: { true })
+        let r = runner(root: root.path)
+        w.poll([r], now: utc("2026-12-23 05:18:00Z"))
+        try append(brokerHTTP500, to: log)
+        w.poll([r], now: utc("2026-12-23 05:19:00Z"))
+        w.poll([r], now: utc("2026-12-23 05:30:00Z"))   // vd: máy ngủ giữa hai lần poll
+        #expect(n.sent.isEmpty)
+        #expect(w.offlineRunners().isEmpty)
+    }
+
+    @Test(arguments: ["BrokerServer", "BrokerMessageListener", "MessageListener", "RunnerServer"])
+    func furtherErrorsKeepRunnerOffline(component: String) throws {
+        let (root, log) = try setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let n = RecordingNotifier()
+        let w = CIJobWatcher(notifier: n, enabled: { true })
+        let r = runner(root: root.path)
+        w.poll([r], now: utc("2026-12-17 10:59:00Z"))
+
+        try append(terminalError("2026-12-17 11:00:00Z", "Runner connect error: timed out"), to: log)
+        w.poll([r], now: utc("2026-12-17 11:01:00Z"))
+        try append(err("2026-12-17 11:04:00Z", component), to: log)
+        w.poll([r], now: utc("2026-12-17 11:08:59Z"))
+        #expect(n.titles == [lost])
+        #expect(w.offlineRunners() == [root.path: "Runner connect error: timed out"])
+
+        w.poll([r], now: utc("2026-12-17 11:09:00Z"))
+        #expect(n.titles == [lost, back])
+        #expect(n.sent.last?.body == "Đã nhận job trở lại sau 4m 00s")   // tính tới lỗi cuối cùng
+    }
+
+    @Test func stillFailingRunnerGoesOfflineAgainAfterInferredRecovery() throws {
+        let (root, log) = try setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let n = RecordingNotifier()
+        let w = CIJobWatcher(notifier: n, enabled: { true })
+        let r = runner(root: root.path)
+        w.poll([r], now: utc("2026-12-17 10:59:00Z"))
+        try append(terminalError("2026-12-17 11:00:00Z", "Runner connect error: timed out"), to: log)
+        w.poll([r], now: utc("2026-12-17 11:01:00Z"))
+        w.poll([r], now: utc("2026-12-17 11:05:00Z"))
+        #expect(n.titles == [lost, back])
+
+        // Runner không in lại WRITE ERROR trong cùng một đợt lỗi
+        try append(pollFailed("2026-12-17 11:06:00Z"), to: log)
+        w.poll([r], now: utc("2026-12-17 11:06:30Z"))
+        #expect(n.titles == [lost, back])           // vẫn chờ offlineGrace
+        w.poll([r], now: utc("2026-12-17 11:07:00Z"))
+        #expect(n.titles == [lost, back, lost])
+        #expect(w.offlineRunners()[root.path]?.isEmpty == false)
+    }
+
+    @Test func loneBrokerServerErrorWhileOnlineIsIgnored() throws {
+        let (root, log) = try setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let n = RecordingNotifier()
+        let w = CIJobWatcher(notifier: n, enabled: { true })
+        let r = runner(root: root.path)
+        w.poll([r], now: utc("2026-12-17 10:59:00Z"))
+        try append(err("2026-12-17 11:00:00Z", "BrokerServer"), to: log)
+        w.poll([r], now: utc("2026-12-17 11:00:01Z"))
+        w.poll([r], now: utc("2026-12-17 11:02:00Z"))
+        #expect(n.sent.isEmpty)
+        #expect(w.offlineRunners().isEmpty)
+    }
+
+    /// Log thật ngày 2026-12-18: session hết hạn (máy ngủ dậy), runner tạo lại session sau 3 giây.
+    @Test func expiredSessionRecreatedIsNotOffline() throws {
+        let (root, log) = try setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let n = RecordingNotifier()
+        let w = CIJobWatcher(notifier: n, enabled: { true })
+        let r = runner(root: root.path)
+        w.poll([r], now: utc("2026-12-18 11:25:00Z"))
+        try append(pollFailed("2026-12-18 11:25:19Z")
+            + err("2026-12-18 11:25:19Z", "BrokerMessageListener", "TaskAgentSessionExpiredException: Runner session is invalid")
+            + "[2026-12-18 11:25:22Z INFO BrokerMessageListener] Session created.\n", to: log)
+        w.poll([r], now: utc("2026-12-18 11:26:30Z"))
+        #expect(n.sent.isEmpty)
+        #expect(w.offlineRunners().isEmpty)
+    }
+
+    @Test func nonRetryableErrorStaysOfflineUntilOnlineLine() throws {
+        let (root, log) = try setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let n = RecordingNotifier()
+        let w = CIJobWatcher(notifier: n, enabled: { true })
+        let r = runner(root: root.path)
+        w.poll([r], now: utc("2026-12-17 10:59:00Z"))
+        try append(terminalError("2026-12-17 11:00:00Z", "Runner connect error: timed out")
+            + terminalError("2026-12-17 11:00:30Z", "Registration was not found")
+            + pollFailed("2026-12-17 11:01:00Z")
+            + terminalError("2026-12-17 11:01:00Z", "Runner connect error: timed out"), to: log)
+        w.poll([r], now: utc("2026-12-17 11:01:30Z"))
+        w.poll([r], now: utc("2026-12-17 13:00:00Z"))
+        #expect(n.titles == [lost])
+        #expect(w.offlineRunners() == [root.path: "Registration was not found"])
+
+        try append("[2026-12-17 13:01:00Z INFO Terminal] WRITE LINE: 2026-12-17 13:01:00Z: Listening for Jobs\n", to: log)
+        w.poll([r], now: utc("2026-12-17 13:01:01Z"))
+        #expect(n.titles == [lost, back])
+    }
+
+    @Test func recoveredErrorAtLaunchIsIgnored() throws {
+        let (root, log) = try setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        // Lỗi cũ đã qua, sau đó chỉ có một lần thử lại lẻ tẻ: không được nối thành một đợt mất kết nối
+        try append(brokerHTTP500 + err("2026-12-23 09:59:00Z", "BrokerServer"), to: log)
+        let n = RecordingNotifier()
+        let w = CIJobWatcher(notifier: n, enabled: { true })
+        w.poll([runner(root: root.path)], now: utc("2026-12-23 10:00:00Z"))
+        #expect(n.sent.isEmpty)
+        #expect(w.offlineRunners().isEmpty)
+    }
+
+    @Test func ongoingErrorAtLaunchIsReported() throws {
+        let (root, log) = try setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try append(brokerHTTP500 + pollFailed("2026-12-23 05:20:30Z") + pollFailed("2026-12-23 05:22:30Z"), to: log)
+        let n = RecordingNotifier()
+        let w = CIJobWatcher(notifier: n, enabled: { true })
+        w.poll([runner(root: root.path)], now: utc("2026-12-23 05:24:00Z"))
+        #expect(n.titles == [lost])
+        #expect(w.offlineRunners()[root.path]?.hasPrefix("Runner connect error: ") == true)
+    }
+
     @Test func genericRunnerReportsStartAndEnd() {
         let n = RecordingNotifier()
         let w = CIJobWatcher(notifier: n, enabled: { true })
