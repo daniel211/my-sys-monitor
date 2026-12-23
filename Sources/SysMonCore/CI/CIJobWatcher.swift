@@ -4,6 +4,9 @@ import Foundation
 /// runner khác thì dựa vào việc có / không có tiến trình con (không biết kết quả).
 public final class CIJobWatcher {
     public static let offlineGrace: TimeInterval = 60    // mất kết nối ngắn hơn 60s thì bỏ qua
+    /// Runner tự hồi phục có khi không ghi dòng nào: yên lặng (không lỗi mới) chừng này thì coi là đã kết nối lại.
+    /// Phải dài hơn một vòng thử lại của runner (log thật: khoảng 1 phút).
+    static let quietReconnect: TimeInterval = 5 * 60
     static let initialTailBytes: UInt64 = 512_000        // lần đầu: đọc đoạn cuối log để biết trạng thái kết nối
     static let maxChunkBytes: UInt64 = 4_000_000         // mỗi lần poll đọc tối đa từng này
 
@@ -17,7 +20,9 @@ public final class CIJobWatcher {
     /// Trạng thái kết nối tới GitHub, suy ra từ log của runner.
     private struct ConnState {
         var offlineSince: Date?
+        var lastError: Date?
         var reason = ""
+        var retryable = true                             // runner còn tự thử lại (false: vd registration bị xoá)
         var alerted = false
     }
 
@@ -44,7 +49,10 @@ public final class CIJobWatcher {
         }
         let present = Set(runners.map(\.root))
         conn = conn.filter { present.contains($0.key) }  // runner đã dừng: để cảnh báo "đã dừng" lo
-        for r in runners where r.kind == .githubActions { checkOffline(r, now: now) }
+        for r in runners where r.kind == .githubActions {
+            inferReconnect(r, now: now)                  // xét cả khi file log không dài thêm
+            checkOffline(r, now: now)
+        }
     }
 
     // MARK: Kết nối GitHub
@@ -62,17 +70,38 @@ public final class CIJobWatcher {
     private func setOnline(_ r: RunnerInfo, at time: Date, silent: Bool) {
         guard let c = conn[r.root] else { return }
         if c.alerted && !silent {
-            let d = c.offlineSince.map { " sau " + Fmt.duration(time.timeIntervalSince($0)) } ?? ""
+            // Chỉ có một mốc lỗi thì không biết mất kết nối bao lâu
+            let d = c.offlineSince.map { time.timeIntervalSince($0) }.flatMap { $0 > 0 ? " sau " + Fmt.duration($0) : nil } ?? ""
             notify("✅ Runner kết nối lại GitHub: \(r.label)", "Đã nhận job trở lại\(d)")
         }
         conn[r.root] = nil
     }
 
-    private func setOffline(_ r: RunnerInfo, at time: Date, reason: String) {
+    /// - Parameter reason: lý do runner in ra Terminal; nil nếu chỉ biết là không lấy được job.
+    private func setOffline(_ r: RunnerInfo, at time: Date, reason: String?, silent: Bool) {
+        inferReconnect(r, now: time, silent: silent)     // đợt lỗi trước đã qua thì tính đợt mới
         var c = conn[r.root] ?? ConnState()
         if c.offlineSince == nil { c.offlineSince = time }
-        c.reason = reason
+        c.lastError = time
+        let retryable = reason?.hasPrefix("Runner connect error") ?? true
+        if c.retryable || !retryable {                   // lỗi tạm thời không đè lên lỗi phải tự xử lý
+            if let reason { c.reason = reason }
+            else if c.reason.isEmpty { c.reason = "Runner thử nhiều lần vẫn không lấy được job từ GitHub." }
+            c.retryable = retryable
+        }
         conn[r.root] = c
+    }
+
+    /// Lỗi lẻ: không tự gây mất kết nối, chỉ cho biết runner đang mất kết nối vẫn còn lỗi.
+    private func noteError(_ r: RunnerInfo, at time: Date, silent: Bool) {
+        inferReconnect(r, now: time, silent: silent)
+        conn[r.root]?.lastError = time
+    }
+
+    private func inferReconnect(_ r: RunnerInfo, now: Date, silent: Bool = false) {
+        guard let c = conn[r.root], c.retryable, let last = c.lastError,
+              now.timeIntervalSince(last) >= Self.quietReconnect else { return }
+        setOnline(r, at: last, silent: silent)
     }
 
     private func notify(_ title: String, _ body: String, ciJob: CIJobContext? = nil) {
@@ -161,7 +190,11 @@ public final class CIJobWatcher {
         for event in entry.events {
             switch event {
             case .offline(let reason):
-                setOffline(r, at: time, reason: reason)
+                setOffline(r, at: time, reason: reason, silent: silent)
+            case .pollFailed:
+                setOffline(r, at: time, reason: nil, silent: silent)
+            case .connectionError:
+                noteError(r, at: time, silent: silent)
             case .online:
                 setOnline(r, at: time, silent: silent)
             case .jobStarted(let job):
