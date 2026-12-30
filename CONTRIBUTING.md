@@ -18,12 +18,13 @@ Sources/
                          RunnerLogParser, RunnerLogFiles, CIJobWatcher, RunnerJobStatus,
                          RunnerPresence, CIJobLinks
     Alerts/              ResourceAlerts (ngưỡng + cooldown cảnh báo tài nguyên)
-    Support/             Fmt, PrefKey/Prefs, NotificationSending
+    Support/             Fmt, PrefKey/Prefs, NotificationSending, FloatingPlacement
   SysMon/                App menu bar
     SysMonApp.swift      @main, tuỳ chọn dòng lệnh
     Monitor.swift        Lấy mẫu mỗi 2s trên queue nền, publish Snapshot lên main
     Notifier.swift       UserNotifications + mở link khi bấm thông báo CI
-    Views/               MenuLabel, Panel và các section con
+    FloatingPanelController.swift  Cửa sổ nổi luôn hiển thị (NSPanel)
+    Views/               MenuLabel, Panel, FloatingPanelView và các section con
 Tests/SysMonCoreTests/   Swift Testing; Fixtures/ chứa log mẫu của runner
 Resources/               Info.plist, AppIcon.icns (build.sh chép vào .app)
 scripts/make_icon.py     Vẽ lại icon

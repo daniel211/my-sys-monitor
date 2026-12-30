@@ -18,8 +18,26 @@ struct Bar: View {
                 Spacer()
                 Text(value).font(.caption.monospacedDigit())
             }
-            ProgressView(value: min(max(pct, 0), 100), total: 100).tint(color)
+            ProgressView(value: min(max(pct, 0), 100), total: 100)
+                .progressViewStyle(LevelBarStyle(color: color))
         }
+    }
+}
+
+/// Thanh phần trăm tự vẽ: thanh mặc định của macOS bị tô xám khi cửa sổ không có focus,
+/// làm mất màu mức tải trên cửa sổ nổi.
+private struct LevelBarStyle: ProgressViewStyle {
+    let color: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.quaternary)
+                Capsule().fill(color)
+                    .frame(width: geo.size.width * (configuration.fractionCompleted ?? 0))
+            }
+        }
+        .frame(height: 6)
     }
 }
 
