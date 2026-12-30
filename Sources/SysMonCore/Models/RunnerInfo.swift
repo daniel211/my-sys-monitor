@@ -33,9 +33,12 @@ public struct RunnerInfo: Identifiable, Equatable {
     public let cpu: Double        // tổng %CPU của cây tiến trình
     public let rssKB: Int         // tổng RAM của cây tiến trình
     public let procCount: Int
+    public let user: String       // user macOS chạy runner
+    public let identity: RunnerIdentity?   // nil nếu không đọc được `.runner`
 
     public init(id: Int32, kind: RunnerKind, label: String, root: String, busy: Bool,
-                resultKnown: Bool, cpu: Double, rssKB: Int, procCount: Int) {
+                resultKnown: Bool, cpu: Double, rssKB: Int, procCount: Int,
+                user: String = "", identity: RunnerIdentity? = nil) {
         self.id = id
         self.kind = kind
         self.label = label
@@ -45,6 +48,17 @@ public struct RunnerInfo: Identifiable, Equatable {
         self.cpu = cpu
         self.rssKB = rssKB
         self.procCount = procCount
+        self.user = user
+        self.identity = identity
+    }
+
+    /// Tài khoản/repo mà runner phục vụ; không biết thì dùng tên thư mục.
+    public var title: String { identity?.scope ?? label }
+
+    /// Tên đầy đủ dùng trong thông báo, đủ để phân biệt nhiều runner trên cùng máy.
+    public var displayName: String {
+        if let identity { return identity.name.isEmpty ? identity.scope : "\(identity.scope) (\(identity.name))" }
+        return user.isEmpty ? label : "\(label) (user \(user))"
     }
 
     public var rssBytes: Int64 { Int64(rssKB) * 1024 }
@@ -57,4 +71,7 @@ public struct StoppedRunner: Identifiable, Equatable {
     public let label: String
     public let since: Date        // lần cuối còn thấy (hoặc lúc SysMon mở nếu chưa thấy lần nào)
     public let neverSeen: Bool    // không chạy từ lúc SysMon khởi động
+
+    /// Thư mục gốc của runner.
+    public var root: String { id.split(separator: "|", maxSplits: 1).last.map(String.init) ?? id }
 }

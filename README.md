@@ -11,6 +11,7 @@ Ví dụ trên menu bar: `▶CI1 C23% M71% D120G ↓1.2M ↑30K`
 - **Menu bar:** CPU, RAM, dung lượng ổ đĩa còn trống, tốc độ mạng, trạng thái CI (chọn mục hiển thị trong bảng).
 - **Bảng chi tiết:** biểu đồ CPU/RAM 3 phút, load average, nhiệt độ, swap, top 5 tiến trình theo CPU và RAM, tài nguyên mà từng runner đang dùng (cộng dồn cả cây tiến trình của job).
 - **Tự tìm runner** theo tên tiến trình: GitHub Actions (`Runner.Listener`), GitLab Runner, Buildkite.
+- **Biết mỗi runner GitHub Actions phục vụ ai:** tài khoản/repo, tên runner, user macOS chạy runner, job đang chạy (kèm workflow, nhánh) hoặc job gần nhất. Rê chuột vào dòng runner để xem URL và thư mục.
 - **Thông báo:**
   - Ổ đĩa sắp đầy (< 10% hoặc < 15 GB), CPU quá tải (> 90% trong 1 phút), RAM quá tải (memory pressure), máy quá nóng (đang giảm hiệu năng).
   - Job CI bắt đầu / thành công / lỗi / bị huỷ, kèm thời gian chạy. Bấm vào thông báo để mở trang job trên GitHub hoặc log trên máy.
@@ -18,7 +19,7 @@ Ví dụ trên menu bar: `▶CI1 C23% M71% D120G ↓1.2M ↑30K`
   - Runner mất kết nối GitHub (quá 60 giây) và kết nối lại.
 - **Mở cùng macOS.**
 
-Với GitHub Actions, tên job, kết quả và trạng thái kết nối được đọc từ `<runner>/_diag/Runner_*.log`, không cần token GitHub. Nếu không đọc được log, SysMon chuyển sang dò tiến trình và chỉ báo job bắt đầu / kết thúc.
+Với GitHub Actions, tài khoản/repo được đọc từ `<runner>/.runner`; tên job, kết quả và trạng thái kết nối được đọc từ `<runner>/_diag/Runner_*.log`, không cần token GitHub. Nếu không đọc được log, SysMon chuyển sang dò tiến trình và chỉ báo job bắt đầu / kết thúc. Nếu không đọc được `.runner`, SysMon hiện user macOS và đoán tên repo từ tiến trình của job đang chạy.
 
 ## Yêu cầu
 
@@ -49,13 +50,22 @@ App được ký ad-hoc. Nếu copy app đã build sang máy khác và macOS ch�
 | `--disable-login-item` | Tắt mở cùng macOS |
 | `--test-notification` | Gửi một thông báo thử |
 
-## Cho phép đọc log runner
+## Cho phép đọc thông tin và log runner
 
-Nếu runner chạy dưới user khác và log bị khoá quyền, cấp quyền đọc riêng thư mục `_diag` (không mở quyền cho `.credentials`, `.runner`):
+Nếu runner chạy dưới user khác và bị khoá quyền (bảng hiện dòng cam "Không đọc được .runner..."), cấp quyền đọc cho riêng user đang chạy SysMon. Làm lại với từng runner, sửa hai dòng đầu cho đúng:
 
 ```bash
-sudo chmod -R o+rX /Users/<user-runner>/actions-runner/_diag
+RUNNER_HOME=/Users/<user-runner>
+RUNNER=$RUNNER_HOME/actions-runner
+ME=$(whoami)
+sudo chmod +a "$ME allow search" "$RUNNER_HOME" "$RUNNER"
+sudo chmod +a "$ME allow read,readattr" "$RUNNER/.runner"
+sudo chmod -R +a "$ME allow read,search,readattr,file_inherit,directory_inherit" "$RUNNER/_diag"
 ```
+
+- `.runner` chỉ chứa tên runner và URL repo, không chứa khoá. Không cấp thêm quyền cho `.credentials` và `.credentials_rsaparams`.
+- Quyền `search` cho đi qua thư mục nhưng không cho liệt kê. File bên trong vốn đã mở cho mọi user (quyền `r` ở nhóm cuối) thì user này sẽ đọc được nếu biết đường dẫn.
+- Gỡ runner rồi đăng ký lại thì `.runner` là file mới, cần cấp lại quyền cho file đó.
 
 ## Icon
 

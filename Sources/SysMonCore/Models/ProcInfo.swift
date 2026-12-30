@@ -6,13 +6,15 @@ public struct ProcInfo: Identifiable, Equatable {
     public let ppid: Int32
     public let cpu: Double
     public let rssKB: Int
+    public let user: String       // user macOS sở hữu tiến trình
     public let path: String
 
-    public init(pid: Int32, ppid: Int32, cpu: Double, rssKB: Int, path: String) {
+    public init(pid: Int32, ppid: Int32, cpu: Double, rssKB: Int, user: String = "", path: String) {
         self.pid = pid
         self.ppid = ppid
         self.cpu = cpu
         self.rssKB = rssKB
+        self.user = user
         self.path = path
     }
 

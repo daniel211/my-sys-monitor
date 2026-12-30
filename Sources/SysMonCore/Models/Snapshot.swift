@@ -19,6 +19,8 @@ public struct Snapshot {
     public var runners: [RunnerInfo] = []
     public var stoppedRunners: [StoppedRunner] = []
     public var offlineRunners: [String: String] = [:]   // root -> lý do mất kết nối GitHub
+    public var runnerJobs: [String: RunnerJobStatus] = [:]   // root -> job đang chạy / gần nhất
+    public var guessedRepos: [String: String] = [:]     // root -> repo đoán được khi không đọc được `.runner`
 
     public init() {}
 

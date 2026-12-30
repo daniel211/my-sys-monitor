@@ -43,6 +43,69 @@ struct CIJobWatcherTests {
         #expect(n.sent[1].ciJob == CIJobContext(root: root.path, start: utc("2026-12-17 10:50:00Z")))
     }
 
+    @Test func tracksCurrentJobWithDetailsThenLastJob() throws {
+        let (root, log) = try setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let w = CIJobWatcher(notifier: RecordingNotifier(), enabled: { true })
+        let r = runner(root: root.path, busy: true)
+        try append("[2026-12-17 10:49:20Z INFO Terminal] WRITE LINE: 2026-12-17 10:49:20Z: Running job: build\n", to: log)
+
+        // SysMon mở giữa chừng: vẫn biết job đang chạy, log Worker chưa có thì chờ
+        w.poll([r], now: utc("2026-12-17 10:49:21Z"))
+        #expect(w.jobStatus()[root.path]?.current?.name == "build")
+        #expect(w.jobStatus()[root.path]?.current?.details == nil)
+
+        try workerText.write(to: root.appendingPathComponent("_diag/Worker_20261217-104922-utc.log"),
+                             atomically: true, encoding: .utf8)
+        w.poll([r], now: utc("2026-12-17 10:49:23Z"))
+        #expect(w.jobStatus()[root.path]?.current?.details
+                == CIJobDetails(repository: "acme/widgets", workflow: "iOS tests", branch: "main"))
+
+        try append("[2026-12-17 10:54:05Z INFO Terminal] WRITE LINE: 2026-12-17 10:54:05Z: Job build completed with result: Failed\n", to: log)
+        w.poll([r], now: utc("2026-12-17 10:54:06Z"))
+        #expect(w.jobStatus()[root.path]?.current == nil)
+        #expect(w.jobStatus()[root.path]?.last?.result == "Failed")
+    }
+
+    @Test func ignoresWorkerLogOfPreviousJob() throws {
+        let (root, _) = try setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try workerText.write(to: root.appendingPathComponent("_diag/Worker_20261217-104922-utc.log"),
+                             atomically: true, encoding: .utf8)
+        #expect(CIJobDetails.read(root: root.path, jobStart: utc("2026-12-17 10:49:20Z")) != nil)
+        #expect(CIJobDetails.read(root: root.path, jobStart: utc("2026-12-17 10:49:50Z")) == nil)
+    }
+
+    @Test func findsLastJobInOlderLogAfterRunnerRestart() throws {
+        let (root, log) = try setup()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = root.appendingPathComponent("_diag/Runner_20261216-100000-utc.log")
+        try """
+            [2026-12-16 10:00:00Z INFO Terminal] WRITE LINE: 2026-12-16 10:00:00Z: Job lint completed with result: Failed
+            [2026-12-16 11:00:00Z INFO Terminal] WRITE LINE: 2026-12-16 11:00:00Z: Job build completed with result: Succeeded
+
+            """.write(to: old, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: old.path)
+        #expect(RunnerLogFiles.newestRunnerLog(in: root.path + "/_diag").map { ($0 as NSString).lastPathComponent }
+                == log.lastPathComponent)
+
+        let n = RecordingNotifier()
+        let w = CIJobWatcher(notifier: n, enabled: { true })
+        w.poll([runner(root: root.path)], now: utc("2026-12-17 10:45:00Z"))
+        #expect(w.jobStatus()[root.path]?.last
+                == RunnerJobStatus.Finished(name: "build", result: "Succeeded", end: utc("2026-12-16 11:00:00Z")))
+        #expect(n.sent.isEmpty)
+    }
+
+    private var workerText: String {
+        """
+        "k": "repository", "v": "acme/widgets"
+        "k": "workflow", "v": "iOS tests"
+        "k": "head_ref", "v": ""
+        "k": "ref_name", "v": "main"
+        """
+    }
+
     @Test func partialLineWaitsForNewline() throws {
         let (root, log) = try setup()
         defer { try? FileManager.default.removeItem(at: root) }

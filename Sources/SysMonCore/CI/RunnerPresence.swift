@@ -44,12 +44,12 @@ public final class RunnerPresence {
         for r in runners {
             let id = Self.id(r)
             present.insert(id)
-            if known[id]?["label"] != r.label {
-                known[id] = ["kind": r.kind.rawValue, "label": r.label]; changed = true
+            if known[id]?["label"] != r.displayName {
+                known[id] = ["kind": r.kind.rawValue, "label": r.displayName]; changed = true
             }
             if alerted.remove(id) != nil {
                 let down = lastSeen[id].map { " sau " + Fmt.duration(now.timeIntervalSince($0)) } ?? ""
-                notify("✅ Runner CI chạy lại: \(r.label)", "\(r.kind) • hoạt động trở lại\(down)")
+                notify("✅ Runner CI chạy lại: \(r.displayName)", "\(r.kind) • hoạt động trở lại\(down)")
             }
             lastSeen[id] = now
             wasBusy[id] = r.busy
