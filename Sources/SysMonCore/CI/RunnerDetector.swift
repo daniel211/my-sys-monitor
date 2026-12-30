@@ -2,10 +2,13 @@ import Foundation
 
 /// Tìm CI runner trong danh sách tiến trình và cộng dồn tài nguyên của cây tiến trình.
 public enum RunnerDetector {
-    /// - Parameter logReadable: runner GitHub Actions có đọc được log `_diag` không
-    ///   (inject để test không phụ thuộc filesystem).
+    /// - Parameters:
+    ///   - logReadable: runner GitHub Actions có đọc được log `_diag` không
+    ///   - identity: đọc tài khoản/repo của runner theo thư mục gốc
+    ///   (cả hai inject để test không phụ thuộc filesystem).
     public static func runners(from procs: [ProcInfo],
-                               logReadable: (String) -> Bool = { RunnerLogFiles.readableLog(root: $0) != nil })
+                               logReadable: (String) -> Bool = { RunnerLogFiles.readableLog(root: $0) != nil },
+                               identity: (String) -> RunnerIdentity? = RunnerIdentity.read(root:))
         -> [RunnerInfo] {
         var children: [Int32: [ProcInfo]] = [:]
         for p in procs { children[p.ppid, default: []].append(p) }
@@ -32,9 +35,10 @@ public enum RunnerDetector {
                                       resultKnown: kind == .githubActions && logReadable(root),
                                       cpu: tree.reduce(0) { $0 + $1.cpu },
                                       rssKB: tree.reduce(0) { $0 + $1.rssKB },
-                                      procCount: tree.count))
+                                      procCount: tree.count, user: p.user,
+                                      identity: kind == .githubActions ? identity(root) : nil))
         }
-        return runners.sorted { $0.label < $1.label }
+        return runners.sorted { ($0.title, $0.root) < ($1.title, $1.root) }
     }
 
     /// Nhãn và thư mục gốc: /Users/ci/actions-runner/bin/Runner.Listener -> ("actions-runner", "/Users/ci/actions-runner")

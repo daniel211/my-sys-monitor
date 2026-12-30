@@ -8,7 +8,7 @@ public enum CIJobLinks {
     }
 
     /// Worker_YYYYMMDD-HHMMSS-utc.log được tạo khi job bắt đầu -> chọn file gần thời điểm bắt đầu nhất.
-    static func workerLog(diag: String, near start: Date) -> URL? {
+    static func workerLog(diag: String, near start: Date, notBefore: Date = .distantPast) -> URL? {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "UTC")
@@ -17,7 +17,7 @@ public enum CIJobLinks {
         let best = names.compactMap { name -> (String, TimeInterval)? in
             guard name.hasPrefix("Worker_"), name.hasSuffix("-utc.log") else { return nil }
             let stamp = String(name.dropFirst("Worker_".count).dropLast("-utc.log".count))
-            guard let d = f.date(from: stamp) else { return nil }
+            guard let d = f.date(from: stamp), d >= notBefore else { return nil }
             return (name, abs(d.timeIntervalSince(start)))
         }.min { $0.1 < $1.1 }
         guard let best, best.1 < 300 else { return nil }
@@ -34,9 +34,14 @@ public enum CIJobLinks {
     }
 
     static func webURL(fromWorkerLog url: URL) -> URL? {
+        head(of: url).flatMap(webURL(fromLogText:))
+    }
+
+    /// Phần đầu của log Worker: nội dung job (repo, workflow, run id...) nằm ở đây.
+    static func head(of url: URL) -> String? {
         guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? h.close() }
-        return webURL(fromLogText: String(decoding: h.readData(ofLength: 3_000_000), as: UTF8.self))
+        return String(decoding: h.readData(ofLength: 3_000_000), as: UTF8.self)
     }
 
     /// Kiểm tra chặt từng phần trước khi ghép link (dữ liệu lấy từ file log).

@@ -19,6 +19,16 @@ public enum Fmt {
 
     public static func pct(_ v: Double) -> String { String(format: "%.0f%%", v) }
 
+    /// "vừa xong", "5 phút trước", "2 giờ trước", "3 ngày trước".
+    public static func ago(_ sec: TimeInterval) -> String {
+        switch Int(sec) {
+        case ..<60: return "vừa xong"
+        case ..<3600: return "\(Int(sec) / 60) phút trước"
+        case ..<86_400: return "\(Int(sec) / 3600) giờ trước"
+        default: return "\(Int(sec) / 86_400) ngày trước"
+        }
+    }
+
     /// "4m 05s" hoặc "1h 02m".
     public static func duration(_ sec: TimeInterval) -> String {
         let s = Int(sec.rounded())

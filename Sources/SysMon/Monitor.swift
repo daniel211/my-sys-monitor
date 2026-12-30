@@ -21,6 +21,7 @@ final class Monitor: ObservableObject {
     private let alerts: ResourceAlerts
     private let jobs: CIJobWatcher
     private let presence: RunnerPresence
+    private let repoGuesser = RunnerRepoGuesser()
     private let queue = DispatchQueue(label: "sysmon.sampler", qos: .utility)
     private var timer: Timer?
     private var tick = 0
@@ -69,6 +70,8 @@ final class Monitor: ObservableObject {
         jobs.poll(s.runners)
         s.stoppedRunners = presence.evaluate(s.runners)
         s.offlineRunners = jobs.offlineRunners()
+        s.runnerJobs = jobs.jobStatus()
+        s.guessedRepos = repoGuesser.update(s.runners, commands: ProcessList.commands)
         return s
     }
 

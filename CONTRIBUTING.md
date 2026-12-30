@@ -14,7 +14,8 @@ Sources/
   SysMonCore/            Logic thuần, không import SwiftUI/AppKit → test được
     Models/              ProcInfo, RunnerInfo (+ RunnerKind, StoppedRunner), Snapshot
     Sampling/            CPUSampler, NetSampler, SystemStats (RAM/disk/load), ProcessList (ps)
-    CI/                  RunnerDetector, RunnerLogParser, RunnerLogFiles, CIJobWatcher,
+    CI/                  RunnerDetector, RunnerIdentity (.runner), RunnerRepoGuesser, RunnerRowText,
+                         RunnerLogParser, RunnerLogFiles, CIJobWatcher, RunnerJobStatus,
                          RunnerPresence, CIJobLinks
     Alerts/              ResourceAlerts (ngưỡng + cooldown cảnh báo tài nguyên)
     Support/             Fmt, PrefKey/Prefs, NotificationSending
@@ -36,7 +37,8 @@ Monitor.sample()  (queue nền)
   ├─ RunnerDetector.runners(from: procs)                  → snapshot.runners
   ├─ ResourceAlerts.evaluate(snapshot)                    → thông báo disk/CPU/RAM/nhiệt
   ├─ CIJobWatcher.poll(runners)                           → đọc _diag/Runner_*.log → thông báo job, mất kết nối
-  └─ RunnerPresence.evaluate(runners)                     → runner đã dừng
+  ├─ RunnerPresence.evaluate(runners)                     → runner đã dừng
+  └─ RunnerRepoGuesser.update(runners)                    → đoán repo khi không đọc được .runner
 Monitor.publish()  (main) → SwiftUI views
 ```
 

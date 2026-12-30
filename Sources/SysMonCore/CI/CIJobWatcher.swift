@@ -30,6 +30,7 @@ public final class CIJobWatcher {
     private let enabled: () -> Bool
     private var logs: [String: LogState] = [:]          // key: runner root
     private var conn: [String: ConnState] = [:]          // key: runner root
+    private var jobs: [String: RunnerJobStatus] = [:]    // key: runner root
     private var busyPrev: [Int32: Bool] = [:]
     private var genericStart: [Int32: Date] = [:]
 
@@ -43,6 +44,9 @@ public final class CIJobWatcher {
         conn.compactMapValues { $0.alerted ? $0.reason : nil }
     }
 
+    /// Job đang chạy và job gần nhất: root -> trạng thái. Không có mục cho runner không đọc được log.
+    public func jobStatus() -> [String: RunnerJobStatus] { jobs }
+
     public func poll(_ runners: [RunnerInfo], now: Date = Date()) {
         for r in runners {
             if r.kind == .githubActions { pollGitHub(r, now: now) } else { pollGeneric(r, now: now) }
@@ -52,6 +56,7 @@ public final class CIJobWatcher {
         for r in runners where r.kind == .githubActions {
             inferReconnect(r, now: now)                  // xét cả khi file log không dài thêm
             checkOffline(r, now: now)
+            if r.busy { jobs[r.root]?.loadDetails(root: r.root) }
         }
     }
 
@@ -63,7 +68,7 @@ public final class CIJobWatcher {
         c.alerted = true
         conn[r.root] = c
         let reason = c.reason.count > 140 ? String(c.reason.prefix(140)) + "…" : c.reason
-        notify("📡 Runner mất kết nối GitHub: \(r.label)",
+        notify("📡 Runner mất kết nối GitHub: \(r.displayName)",
                "Offline từ \(since.formatted(date: .omitted, time: .shortened)) — sẽ không nhận job. \(reason)")
     }
 
@@ -72,7 +77,7 @@ public final class CIJobWatcher {
         if c.alerted && !silent {
             // Chỉ có một mốc lỗi thì không biết mất kết nối bao lâu
             let d = c.offlineSince.map { time.timeIntervalSince($0) }.flatMap { $0 > 0 ? " sau " + Fmt.duration($0) : nil } ?? ""
-            notify("✅ Runner kết nối lại GitHub: \(r.label)", "Đã nhận job trở lại\(d)")
+            notify("✅ Runner kết nối lại GitHub: \(r.displayName)", "Đã nhận job trở lại\(d)")
         }
         conn[r.root] = nil
     }
@@ -116,12 +121,12 @@ public final class CIJobWatcher {
         guard let prev = busyPrev[r.id], prev != r.busy else { return }
         if r.busy {
             genericStart[r.id] = now
-            notify("▶️ CI bắt đầu", "\(r.kind) • \(r.label)")
+            notify("▶️ CI bắt đầu", "\(r.kind) • \(r.displayName)")
         } else {
             let d = genericStart.removeValue(forKey: r.id).map { " • " + Fmt.duration(now.timeIntervalSince($0)) } ?? ""
             let why = r.kind == .githubActions ? "không đọc được log runner nên không biết kết quả"
                                                : "runner này không cho biết kết quả"
-            notify("⏹ CI kết thúc", "\(r.kind) • \(r.label)\(d) (\(why))")
+            notify("⏹ CI kết thúc", "\(r.kind) • \(r.displayName)\(d) (\(why))")
         }
     }
 
@@ -132,6 +137,7 @@ public final class CIJobWatcher {
             // Không đọc được log (runner chạy dưới user khác, log bị khoá quyền...):
             // chuyển sang dò theo tiến trình Runner.Worker để vẫn báo bắt đầu / kết thúc.
             logs[r.root] = nil
+            jobs[r.root] = nil
             pollGeneric(r, now: now)
             return
         }
@@ -153,6 +159,9 @@ public final class CIJobWatcher {
                 }
             }
             st.jobStart = [:]
+            if jobs[r.root] == nil, let last = RunnerLogFiles.lastJobInOldLogs(root: r.root) {
+                jobs[r.root] = RunnerJobStatus(last: last)
+            }
             logs[r.root] = st
             return
         }
@@ -198,21 +207,23 @@ public final class CIJobWatcher {
             case .online:
                 setOnline(r, at: time, silent: silent)
             case .jobStarted(let job):
+                jobs[r.root, default: RunnerJobStatus()].started(job, at: time)
                 guard !silent else { continue }
                 st.jobStart[job] = time
-                notify("▶️ CI bắt đầu: \(job)", "\(r.label)", ciJob: CIJobContext(root: r.root, start: time))
+                notify("▶️ CI bắt đầu: \(job)", "\(r.displayName)", ciJob: CIJobContext(root: r.root, start: time))
             case .jobCompleted(let job, let result):
+                jobs[r.root, default: RunnerJobStatus()].completed(job, result: result, at: time)
                 guard !silent else { continue }
                 let started = st.jobStart.removeValue(forKey: job)
                 let d = started.map { " • " + Fmt.duration(time.timeIntervalSince($0)) } ?? ""
                 let ctx = CIJobContext(root: r.root, start: started ?? time)
                 switch result {
                 case "Succeeded":
-                    notify("✅ CI thành công: \(job)", "\(r.label)\(d)", ciJob: ctx)
+                    notify("✅ CI thành công: \(job)", "\(r.displayName)\(d)", ciJob: ctx)
                 case "Canceled", "Cancelled":
-                    notify("⏹ CI bị huỷ: \(job)", "\(r.label)\(d)", ciJob: ctx)
+                    notify("⏹ CI bị huỷ: \(job)", "\(r.displayName)\(d)", ciJob: ctx)
                 default:
-                    notify("❌ CI lỗi: \(job)", "\(r.label)\(d) • result: \(result)", ciJob: ctx)
+                    notify("❌ CI lỗi: \(job)", "\(r.displayName)\(d) • result: \(result)", ciJob: ctx)
                 }
             }
         }
