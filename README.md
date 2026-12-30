@@ -52,20 +52,26 @@ App được ký ad-hoc. Nếu copy app đã build sang máy khác và macOS ch�
 
 ## Cho phép đọc thông tin và log runner
 
-Nếu runner chạy dưới user khác và bị khoá quyền (bảng hiện dòng cam "Không đọc được .runner..."), cấp quyền đọc cho riêng user đang chạy SysMon. Làm lại với từng runner, sửa hai dòng đầu cho đúng:
+Nếu runner chạy dưới user khác và bị khoá quyền (bảng hiện dòng cam "Không đọc được..."), cấp quyền chỉ đọc cho riêng user đang chạy SysMon. Đăng nhập user đó (cần quyền admin) rồi chạy lệnh dưới đây; lệnh áp dụng cho mọi runner GitHub Actions **đang chạy** trên máy:
 
 ```bash
-RUNNER_HOME=/Users/<user-runner>
-RUNNER=$RUNNER_HOME/actions-runner
 ME=$(whoami)
-sudo chmod +a "$ME allow search" "$RUNNER_HOME" "$RUNNER"
-sudo chmod +a "$ME allow read,readattr" "$RUNNER/.runner"
-sudo chmod -R +a "$ME allow read,search,readattr,file_inherit,directory_inherit" "$RUNNER/_diag"
+ps -axo comm= | grep '/bin/Runner.Listener$' | sed 's|/bin/Runner.Listener$||' | sort -u | while read -r R; do
+  D=$R
+  while [ "$D" != /Users ] && [ "$D" != / ]; do
+    sudo chmod +a "$ME allow search" "$D"
+    D=$(dirname "$D")
+  done
+  sudo chmod +a "$ME allow read,readattr" "$R/.runner"
+  sudo chmod -R +a "$ME allow read,search,readattr,file_inherit,directory_inherit" "$R/_diag"
+done
 ```
 
-- `.runner` chỉ chứa tên runner và URL repo, không chứa khoá. Không cấp thêm quyền cho `.credentials` và `.credentials_rsaparams`.
+- Không cần khởi động lại runner hay SysMon. Chạy lại nhiều lần không sao.
+- `.runner` chỉ chứa tên runner và URL repo, không chứa khoá. Lệnh không cấp quyền cho `.credentials` và `.credentials_rsaparams`; đừng dùng `chmod -R` cho cả thư mục runner vì sẽ mở luôn hai file này.
 - Quyền `search` cho đi qua thư mục nhưng không cho liệt kê. File bên trong vốn đã mở cho mọi user (quyền `r` ở nhóm cuối) thì user này sẽ đọc được nếu biết đường dẫn.
-- Gỡ runner rồi đăng ký lại thì `.runner` là file mới, cần cấp lại quyền cho file đó.
+- Thêm runner mới hoặc đăng ký lại runner thì chạy lại lệnh.
+- Gỡ quyền: chạy lại lệnh trên khi runner đang chạy, đổi cả ba `+a` thành `-a`.
 
 ## Icon
 
