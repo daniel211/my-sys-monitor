@@ -10,11 +10,17 @@ public enum PrefKey {
     public static let showCI = "showCI"
     public static let notifyResource = "notifyResource"
     public static let notifyCI = "notifyCI"
+    public static let showFloatingPanel = "showFloatingPanel"
+    /// Tên để AppKit tự lưu vị trí cửa sổ nổi (key thật là "NSWindow Frame floatingPanel").
+    public static let floatingPanelFrame = "floatingPanel"
 }
 
-/// Đọc tuỳ chọn từ code không phải View. Mặc định đều bật.
+/// Đọc tuỳ chọn từ code không phải View. Mặc định đều bật, trừ cửa sổ nổi.
 public enum Prefs {
-    private static func bool(_ k: String) -> Bool { UserDefaults.standard.object(forKey: k) as? Bool ?? true }
+    private static func bool(_ k: String, default value: Bool = true) -> Bool {
+        UserDefaults.standard.object(forKey: k) as? Bool ?? value
+    }
     public static var notifyResource: Bool { bool(PrefKey.notifyResource) }
     public static var notifyCI: Bool { bool(PrefKey.notifyCI) }
+    public static var showFloatingPanel: Bool { bool(PrefKey.showFloatingPanel, default: false) }
 }

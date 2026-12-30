@@ -11,6 +11,7 @@ struct SettingsSection: View {
     @AppStorage(PrefKey.showCI) var showCI = true
     @AppStorage(PrefKey.notifyResource) var notifyResource = true
     @AppStorage(PrefKey.notifyCI) var notifyCI = true
+    @AppStorage(PrefKey.showFloatingPanel) var showFloatingPanel = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
 
@@ -24,6 +25,10 @@ struct SettingsSection: View {
             Toggle("Net", isOn: $showNet)
         }
         .toggleStyle(.checkbox).font(.caption)
+
+        Toggle("Cửa sổ nổi luôn hiển thị", isOn: $showFloatingPanel)
+            .toggleStyle(.checkbox).font(.caption)
+            .help("Mở một cửa sổ nhỏ luôn nằm trên các app khác, không cần bấm vào menu bar")
 
         Text("Thông báo").font(.caption).foregroundStyle(.secondary)
         HStack {

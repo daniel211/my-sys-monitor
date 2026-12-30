@@ -5,10 +5,14 @@ import SwiftUI
 
 @main
 struct SysMonApp: App {
-    @StateObject private var mon = Monitor()
+    @StateObject private var mon: Monitor
+    private let floatingPanel: FloatingPanelController
 
     init() {
         Notifier.shared.setup()
+        let monitor = Monitor()
+        _mon = StateObject(wrappedValue: monitor)
+        floatingPanel = FloatingPanelController(mon: monitor)
         Self.handleCommandLine(CommandLine.arguments)
     }
 

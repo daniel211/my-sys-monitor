@@ -10,6 +10,7 @@ Ví dụ trên menu bar: `▶CI1 C23% M71% D120G ↓1.2M ↑30K`
 
 - **Menu bar:** CPU, RAM, dung lượng ổ đĩa còn trống, tốc độ mạng, trạng thái CI (chọn mục hiển thị trong bảng).
 - **Bảng chi tiết:** biểu đồ CPU/RAM 3 phút, load average, nhiệt độ, swap, top 5 tiến trình theo CPU và RAM, tài nguyên mà từng runner đang dùng (cộng dồn cả cây tiến trình của job).
+- **Cửa sổ nổi luôn hiển thị:** tick **Cửa sổ nổi luôn hiển thị** trong bảng để biểu đồ, tài nguyên và CI runner luôn nằm trên các app khác, ở mọi Space, không cần bấm vào menu bar. Kéo thanh tiêu đề để đổi chỗ; SysMon nhớ vị trí và tự hiện lại lần mở sau. Bấm nút đóng trên cửa sổ để tắt.
 - **Tự tìm runner** theo tên tiến trình: GitHub Actions (`Runner.Listener`), GitLab Runner, Buildkite.
 - **Biết mỗi runner GitHub Actions phục vụ ai:** tài khoản/repo, tên runner, user macOS chạy runner, job đang chạy (kèm workflow, nhánh) hoặc job gần nhất. Rê chuột vào dòng runner để xem URL và thư mục.
 - **Thông báo:**
